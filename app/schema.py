@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import TypedDict
 
-import duckdb
+from app.db import open_readonly
 
 
 class ColumnInfo(TypedDict):
@@ -20,7 +20,7 @@ class TableInfo(TypedDict):
 
 def inspect_schema(db_path: Path) -> list[TableInfo]:
     tables: list[TableInfo] = []
-    with duckdb.connect(str(db_path), read_only=True) as con:
+    with open_readonly(db_path) as con:
         for (table,) in con.execute("SHOW TABLES").fetchall():
             described = con.execute(f'DESCRIBE "{table}"').fetchall()
             # COUNT(col) skips NULLs, so one query gives rows and nulls per column.
