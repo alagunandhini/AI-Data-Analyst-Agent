@@ -9,7 +9,7 @@ API_URL = os.getenv("API_URL", "http://localhost:8000")
 
 def call_api(path: str, **kwargs):
     try:
-        res = requests.post(f"{API_URL}{path}", timeout=120, **kwargs)
+        res = requests.post(f"{API_URL}{path}", timeout=300, **kwargs)
         if res.ok:
             return res.json()
         detail = res.json().get("detail")
@@ -34,22 +34,25 @@ if dataset := st.session_state.get("dataset"):
             st.dataframe(table["columns"])
             st.dataframe(table["sample_rows"])
 
-    question = st.text_input("Ask a question about your data", max_chars=500)
+    question = st.text_input("Ask a question, or reply to a clarifying question", max_chars=500)
     if st.button("Ask") and question:
-        with st.spinner("Writing and running SQL"):
+        last = st.session_state.get("answer") or {}
+        context = last["question"] + "\n" + last["summary"] if last.get("status") == "clarify" else ""
+        with st.spinner("Working on it"):
             st.session_state.answer = call_api(
-                f"/datasets/{dataset['dataset_id']}/query", json={"question": question}
+                f"/datasets/{dataset['dataset_id']}/query",
+                json={"question": question, "context": context[-1500:]},
             )
 
     if answer := st.session_state.get("answer"):
+        show = {"ok": st.write, "clarify": st.info, "out_of_scope": st.warning, "error": st.error}
+        show[answer["status"]](answer["summary"])
         if answer["sql"]:
             st.code(answer["sql"], language="sql")
-        if answer["error"]:
-            st.error(answer["error"])
-        else:
-            result = answer["result"]
-            st.write(answer["explanation"])
+        if answer["warning"]:
+            st.warning(answer["warning"])
+        if result := answer["result"]:
             st.dataframe(pd.DataFrame(result["rows"], columns=result["columns"]))
             if result["truncated"]:
                 st.info("Only the first rows are shown.")
-            st.caption(f"Took {answer['latency_s']} seconds")
+        st.caption(f"Attempts: {answer['attempts']}. Took {answer['latency_s']} seconds.")

@@ -9,3 +9,4 @@ streamlit
 requests
 pytest
 langchain-google-genai
+langgraph

@@ -7,20 +7,21 @@ from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from app.agent import build_graph
 from app.config import DATA_DIR, LOG_FILE, MAX_UPLOAD_MB
-from app.executor import QueryError, run_query
-from app.llm import LLMError, generate_sql
+from app.llm import LLMError
 from app.loader import LoadError, load_into_duckdb
 from app.schema import inspect_schema
-from app.validator import UnsafeSQL, validate_sql
 
 logger = logging.getLogger("analyst")
 app = FastAPI(title="AI Data Analyst Agent")
+agent = build_graph()
 DATA_DIR.mkdir(exist_ok=True)
 
 
 class Question(BaseModel):
-    question: str = Field(min_length=3, max_length=500)
+    question: str = Field(min_length=1, max_length=500)
+    context: str = Field(default="", max_length=1500)  # set when replying to a clarification
 
 
 def find_db(dataset_id: uuid.UUID):  # UUID type blocks path traversal
@@ -69,24 +70,21 @@ def get_schema(dataset_id: uuid.UUID):
 def query(dataset_id: uuid.UUID, body: Question):
     db_path = find_db(dataset_id)
     start = time.perf_counter()
-    sql, error, result = "", None, None
+    question = body.question
+    if body.context:
+        question = f"{body.context}\nUser clarification: {body.question}"
+    answer = {"status": "error", "sql": "", "result": None, "warning": "", "attempts": 0}
     try:
-        tables = inspect_schema(db_path)
-        answer = generate_sql(body.question, tables)
-        sql, explanation = answer.sql.strip(), answer.explanation
-        if sql:
-            validate_sql(sql, [t["name"] for t in tables])
-            result = run_query(db_path, sql)
-        else:
-            error = explanation
-    except (LLMError, UnsafeSQL, QueryError) as exc:
-        error = str(exc)
+        answer = agent.invoke({"db_path": db_path, "question": question})["answer"]
+    except LLMError as exc:
+        answer["summary"] = str(exc)
     except Exception:
         logger.exception("Query failed")
-        error = "The AI service or the server failed. Check the API terminal and try again."
+        answer["summary"] = "The AI service or the server failed. Please try again."
 
     latency = round(time.perf_counter() - start, 2)
-    log_query(question=body.question, sql=sql, latency_s=latency, attempts=1,
-              success=error is None, error=error)
-    return {"sql": sql, "error": error, "latency_s": latency,
-            "explanation": explanation if result else None, "result": result}
+    log_query(question=question, sql=answer["sql"], latency_s=latency,
+              attempts=answer["attempts"], status=answer["status"],
+              success=answer["status"] == "ok",
+              error=answer["summary"] if answer["status"] == "error" else None)
+    return {**answer, "question": question, "latency_s": latency}
