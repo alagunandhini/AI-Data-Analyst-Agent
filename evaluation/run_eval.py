@@ -93,7 +93,7 @@ def evaluate(agent, db, case):
     failure = "" if correct else FAILURES[category]
     if failure and reference not in ("clarify", "out_of_scope") and answer["status"] != "ok":
         failure = f"no answer ({answer['status']})"
-    return {"failure": failure, "sql": answer["sql"], "latency": time.perf_counter() - start,
+    return {"failure": failure, "sql": answer["sql"] or (answer["summary"] if failure else ""), "latency": time.perf_counter() - start,
             "retries": max(answer["attempts"] - 1, 0) if answer["attempts"] else None}
 
 

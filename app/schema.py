@@ -27,15 +27,23 @@ def inspect_schema(db_path: Path) -> list[TableInfo]:
             counts = ", ".join(f'COUNT("{row[0]}")' for row in described)
             total, *filled = con.execute(f'SELECT COUNT(*), {counts} FROM "{table}"').fetchone()
 
+            columns = [
+                {"name": row[0], "type": row[1], "null_count": total - n}
+                for row, n in zip(described, filled)
+            ]
+            # Sample rows hide the real date range, so the model is told it directly.
+            for column in columns:
+                if column["type"].startswith(("DATE", "TIMESTAMP")):
+                    column["min"], column["max"] = con.execute(
+                        f'SELECT MIN("{column["name"]}"), MAX("{column["name"]}") FROM "{table}"'
+                    ).fetchone()
+
             sample = con.execute(f'SELECT * FROM "{table}" LIMIT 5')
             names = [d[0] for d in sample.description]
             tables.append({
                 "name": table,
                 "row_count": total,
-                "columns": [
-                    {"name": row[0], "type": row[1], "null_count": total - n}
-                    for row, n in zip(described, filled)
-                ],
+                "columns": columns,
                 "sample_rows": [dict(zip(names, r)) for r in sample.fetchall()],
             })
     return tables
