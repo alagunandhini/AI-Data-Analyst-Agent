@@ -1,3 +1,4 @@
+import hmac
 import os
 
 import pandas as pd
@@ -40,6 +41,15 @@ def show_answer(answer: dict, key: int):
 
 
 st.title("AI Data Analyst")
+
+# Optional gate for the public demo, so strangers cannot use up the Gemini quota.
+password = os.getenv("APP_PASSWORD", "")
+if password and not st.session_state.get("allowed"):
+    entered = st.text_input("Password", type="password")
+    if hmac.compare_digest(entered.encode(), password.encode()):
+        st.session_state.allowed = True
+        st.rerun()
+    st.stop()
 turns = st.session_state.setdefault("turns", [])
 
 with st.sidebar:
