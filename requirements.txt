@@ -10,3 +10,4 @@ requests
 pytest
 langchain-google-genai
 langgraph
+plotly

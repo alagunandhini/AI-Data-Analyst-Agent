@@ -21,7 +21,13 @@ DATA_DIR.mkdir(exist_ok=True)
 
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=500)
-    context: str = Field(default="", max_length=1500)  # set when replying to a clarification
+    history: list["Turn"] = Field(default_factory=list, max_length=5)
+
+
+class Turn(BaseModel):
+    question: str = Field(max_length=500)
+    sql: str = Field(default="", max_length=3000)
+    note: str = Field(default="", max_length=1000)
 
 
 def find_db(dataset_id: uuid.UUID):  # UUID type blocks path traversal
@@ -71,11 +77,10 @@ def query(dataset_id: uuid.UUID, body: Question):
     db_path = find_db(dataset_id)
     start = time.perf_counter()
     question = body.question
-    if body.context:
-        question = f"{body.context}\nUser clarification: {body.question}"
-    answer = {"status": "error", "sql": "", "result": None, "warning": "", "attempts": 0}
+    history = [turn.model_dump() for turn in body.history]
+    answer = {"status": "error", "sql": "", "result": None, "chart": None, "warning": "", "attempts": 0}
     try:
-        answer = agent.invoke({"db_path": db_path, "question": question})["answer"]
+        answer = agent.invoke({"db_path": db_path, "question": question, "history": history})["answer"]
     except LLMError as exc:
         answer["summary"] = str(exc)
     except Exception:
@@ -87,4 +92,4 @@ def query(dataset_id: uuid.UUID, body: Question):
               attempts=answer["attempts"], status=answer["status"],
               success=answer["status"] == "ok",
               error=answer["summary"] if answer["status"] == "error" else None)
-    return {**answer, "question": question, "latency_s": latency}
+    return {**answer, "latency_s": latency}

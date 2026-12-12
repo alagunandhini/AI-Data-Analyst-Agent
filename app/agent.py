@@ -5,6 +5,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from app.chart import choose_chart
 from app.executor import QueryError, run_query
 from app.llm import classify_question, generate_sql
 from app.schema import inspect_schema
@@ -16,6 +17,7 @@ MAX_ATTEMPTS = 3
 class AgentState(TypedDict, total=False):
     db_path: Path
     question: str
+    history: list[dict]
     tables: list
     label: str
     message: str
@@ -41,16 +43,32 @@ def suspicious(result: dict) -> str:
     return ""
 
 
+def with_history(state) -> str:
+    """Add earlier turns so follow-ups such as 'break that down' make sense."""
+    lines = []
+    for turn in state.get("history", []):
+        lines.append(f"User: {turn['question']}")
+        if turn.get("sql"):
+            lines.append(f"SQL used: {turn['sql']}")
+        if turn.get("note"):
+            lines.append(f"Assistant asked: {turn['note']}")
+    if not lines:
+        return state["question"]
+    past = "\n".join(lines)
+    return (f"{state['question']}\n\nEarlier conversation, use it only if the question "
+            f"above refers to it:\n{past}")
+
+
 def build_graph(classify=classify_question, generate=generate_sql):
     def inspect(state):
         return {"tables": inspect_schema(state["db_path"])}
 
     def classify_node(state):
-        c = classify(state["question"], state["tables"])
+        c = classify(with_history(state), state["tables"])
         return {"label": c.label, "message": c.message}
 
     def generate_node(state):
-        answer = generate(state["question"], state["tables"], state.get("feedback", ""))
+        answer = generate(with_history(state), state["tables"], state.get("feedback", ""))
         sql = answer.sql.strip()
         return {
             "sql": sql, "explanation": answer.explanation,
@@ -88,7 +106,7 @@ def build_graph(classify=classify_question, generate=generate_sql):
 
     def compose_node(state):
         answer = {"sql": state.get("sql", ""), "attempts": state.get("attempts", 0),
-                  "result": None, "warning": state.get("warning", "")}
+                  "result": None, "chart": None, "warning": state.get("warning", "")}
         if state["label"] != "answerable":
             status = "clarify" if state["label"] == "ambiguous" else "out_of_scope"
             answer.update(status=status, summary=state["message"])
@@ -99,10 +117,12 @@ def build_graph(classify=classify_question, generate=generate_sql):
             result = state["result"]
             rows, columns = result["rows"], result["columns"]
             if len(rows) == 1 and len(columns) == 1:
-                lead = f"The answer is {rows[0][0]}."
+                value = rows[0][0]
+                value = round(value, 6) if isinstance(value, float) else value
+                lead = f"The answer is {value}."
             else:
-                lead = f"Found {len(rows)} rows."
-            answer.update(status="ok", summary=f"{lead} {state['explanation']}", result=result)
+                lead = f"Found {len(rows)} {'row' if len(rows) == 1 else 'rows'}."
+            answer.update(status="ok", summary=f"{lead} {state['explanation']}", result=result, chart=choose_chart(result))
         return {"answer": answer}
 
     graph = StateGraph(AgentState)

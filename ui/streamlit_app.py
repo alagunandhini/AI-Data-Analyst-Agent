@@ -1,6 +1,7 @@
 import os
 
 import pandas as pd
+import plotly.express as px
 import requests
 import streamlit as st
 
@@ -18,41 +19,73 @@ def call_api(path: str, **kwargs):
         st.error("Could not reach the server. Check that the API is running.")
 
 
+def show_answer(answer: dict, key: int):
+    show = {"ok": st.write, "clarify": st.info, "out_of_scope": st.warning, "error": st.error}
+    show[answer["status"]](answer["summary"])
+    if answer["warning"]:
+        st.warning(answer["warning"])
+    if result := answer["result"]:
+        frame = pd.DataFrame(result["rows"], columns=result["columns"])
+        if chart := answer["chart"]:
+            draw = px.line if chart["type"] == "line" else px.bar
+            data = frame.sort_values(chart["x"]) if chart["type"] == "line" else frame
+            figure = draw(data, x=chart["x"], y=chart["y"], color=chart["color"])
+            st.plotly_chart(figure, key=f"chart_{key}")
+        st.dataframe(frame)
+        if result["truncated"]:
+            st.info("Only the first rows are shown.")
+    if answer["sql"]:
+        st.code(answer["sql"], language="sql")
+    st.caption(f"Attempts: {answer['attempts']}. Took {answer['latency_s']} seconds.")
+
+
 st.title("AI Data Analyst")
-file = st.file_uploader("Upload a CSV or Excel file", type=["csv", "xlsx"])
+turns = st.session_state.setdefault("turns", [])
 
-if file and st.button("Load data"):
-    st.session_state.pop("answer", None)
-    st.session_state.dataset = call_api("/datasets", files={"file": (file.name, file.getvalue())})
+with st.sidebar:
+    file = st.file_uploader("Upload a CSV or Excel file", type=["csv", "xlsx"])
+    if file and st.button("Load data"):
+        turns.clear()
+        st.session_state.dataset = call_api(
+            "/datasets", files={"file": (file.name, file.getvalue())}
+        )
+    if st.button("New chat"):
+        turns.clear()
 
-if dataset := st.session_state.get("dataset"):
-    for warning in dataset["warnings"]:
-        st.warning(warning)
-    with st.expander("Tables and sample rows"):
-        for table in dataset["tables"]:
-            st.subheader(f"{table['name']} ({table['row_count']} rows)")
-            st.dataframe(table["columns"])
-            st.dataframe(table["sample_rows"])
+dataset = st.session_state.get("dataset")
+if not dataset:
+    st.info("Upload a file in the sidebar, then click Load data.")
+    st.stop()
 
-    question = st.text_input("Ask a question, or reply to a clarifying question", max_chars=500)
-    if st.button("Ask") and question:
-        last = st.session_state.get("answer") or {}
-        context = last["question"] + "\n" + last["summary"] if last.get("status") == "clarify" else ""
+for warning in dataset["warnings"]:
+    st.warning(warning)
+with st.expander("Tables and sample rows"):
+    for table in dataset["tables"]:
+        st.subheader(f"{table['name']} ({table['row_count']} rows)")
+        st.dataframe(table["columns"])
+        st.dataframe(table["sample_rows"])
+
+for i, turn in enumerate(turns):
+    st.chat_message("user").write(turn["question"])
+    with st.chat_message("assistant"):
+        show_answer(turn["answer"], i)
+
+if question := st.chat_input("Ask about your data", max_chars=500):
+    st.chat_message("user").write(question)
+    history = [
+        {
+            "question": t["question"],
+            "sql": t["answer"]["sql"][:3000],
+            "note": t["answer"]["summary"][:1000] if t["answer"]["status"] == "clarify" else "",
+        }
+        for t in turns[-5:]
+    ]
+    with st.chat_message("assistant"):
         with st.spinner("Working on it"):
-            st.session_state.answer = call_api(
+            answer = call_api(
                 f"/datasets/{dataset['dataset_id']}/query",
-                json={"question": question, "context": context[-1500:]},
+                json={"question": question, "history": history},
             )
-
-    if answer := st.session_state.get("answer"):
-        show = {"ok": st.write, "clarify": st.info, "out_of_scope": st.warning, "error": st.error}
-        show[answer["status"]](answer["summary"])
-        if answer["sql"]:
-            st.code(answer["sql"], language="sql")
-        if answer["warning"]:
-            st.warning(answer["warning"])
-        if result := answer["result"]:
-            st.dataframe(pd.DataFrame(result["rows"], columns=result["columns"]))
-            if result["truncated"]:
-                st.info("Only the first rows are shown.")
-        st.caption(f"Attempts: {answer['attempts']}. Took {answer['latency_s']} seconds.")
+        if answer:
+            turns.append({"question": question, "answer": answer})
+            show_answer(answer, len(turns) - 1)
