@@ -1,0 +1,13 @@
+Order ID,Order Date,Region,Product ID,Qty
+1,2025-01-05,South,P1,1
+2,17/01/2025,North,P2,10
+3,2 Feb 2025,South,P3,2
+4,15/02/2025,East,P4,4
+5,2025-02-20,West,P5,100
+6,03/03/2025,North,P1,2
+7,2025-03-14,South,P2,5
+8,25/03/2025,East,P3,1
+9,2025-04-02,West,P4,N/A
+10,18/04/2025,South,P5,40
+11,2025-05-09,North,P4,6
+12,2025-05-30,East,P1,1

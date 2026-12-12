@@ -85,22 +85,22 @@ def convert_column(col: pd.Series, name: str, warnings: list[str]) -> pd.Series:
     is_number = text.map(lambda v: bool(NUMBER.match(v)))
     # Leading zeros (PIN codes, IDs) and very long digit strings must stay text.
     is_code = text.str.match(r"^0\d").any() or text.str.len().max() > 18
-    if not is_code:
-        if is_number.all():
-            digits = text.str.replace(r"[₹$€£,\s]", "", regex=True)
-            numbers = pd.to_numeric(digits)
-            if not digits.str.contains(".", regex=False).any():
-                numbers = numbers.astype("Int64")
-            return numbers.reindex(col.index)
+    if is_number.all() and not is_code:
+        digits = text.str.replace(r"[₹$€£,\s]", "", regex=True)
+        numbers = pd.to_numeric(digits)
+        if not digits.str.contains(".", regex=False).any():
+            numbers = numbers.astype("Int64")
+        return numbers.reindex(col.index)
 
-        dates = convert_dates(text, name, warnings)
-        if dates is not None:
-            full.loc[dates.index] = dates
-            return full
+    # Dates may start with a zero (03/04/2025), so the code check must not apply to them.
+    dates = convert_dates(text, name, warnings)
+    if dates is not None:
+        full.loc[dates.index] = dates
+        return full
 
-        if is_number.mean() >= 0.8:
-            bad = ", ".join(text[~is_number].unique()[:3])
-            warnings.append(f"'{name}': kept as text because of values like {bad}.")
+    if not is_code and is_number.mean() >= 0.8:
+        bad = ", ".join(text[~is_number].unique()[:3])
+        warnings.append(f"'{name}': kept as text because of values like {bad}.")
 
     full.loc[text.index] = text
     return full.astype("string")

@@ -17,3 +17,10 @@ def test_messy_csv_is_cleaned(tmp_path):
 def test_unsupported_file_is_rejected(tmp_path):
     with pytest.raises(LoadError):
         load_into_duckdb("notes.txt", b"hi", tmp_path / "t.duckdb")
+
+
+def test_dates_with_leading_zero_become_dates(tmp_path):
+    db = tmp_path / "t.duckdb"
+    load_into_duckdb("d.csv", b"day,pin\n03/03/2025,011001\n17/01/2025,600001\n", db)
+    types = {c["name"]: c["type"] for c in inspect_schema(db)[0]["columns"]}
+    assert types == {"day": "DATE", "pin": "VARCHAR"}

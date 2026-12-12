@@ -33,3 +33,8 @@ In `.env`, set `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.5-flash-lite`. Restar
 - **Built:** bar and line charts chosen by rules, chat screen, memory of the last 5 questions and SQL.
 - **Try:** "total cost by model", then "now only the input cost".
 - **Limits:** memory is lost when the browser page reloads; one value is plotted per chart.
+
+## Phase 5: Evaluation
+- **Built:** 42 questions over three made-up datasets, reference queries, and a report script.
+- **Try:** `python -m evaluation.run_eval --check`, then `python -m evaluation.run_eval`. Results go to `evaluation/results.md`.
+- **Limits:** small datasets; extra result columns are accepted; failure types come from the question category, so confirm them from the SQL.
