@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+python-multipart
+duckdb
+pandas
+openpyxl
+python-dotenv
+streamlit
+requests
+pytest
