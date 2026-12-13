@@ -74,3 +74,5 @@ The same questions were used to improve the app, so expect lower accuracy on new
 
 ## Limitations
 No Postgres source yet, no user accounts, no expiry of old files, library versions not pinned, one number column per chart.
+
+**Live demo:** https://ai-data-analyst-agent-tzta.onrender.com/ (free hosting: first load can take about a minute)
